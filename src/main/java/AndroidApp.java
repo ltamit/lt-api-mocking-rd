@@ -8,6 +8,7 @@ import org.openqa.selenium.support.ui.WebDriverWait;
 import org.testng.annotations.Test;
 
 import java.net.URL;
+import java.util.HashMap;
 import java.util.List;
 
 public class AndroidApp {
@@ -24,72 +25,35 @@ public class AndroidApp {
     public void AndroidApp1(String device, String version, String platform) {
         try {
             DesiredCapabilities capabilities = new DesiredCapabilities();
-            capabilities.setCapability("build", "Java TestNG");
-            capabilities.setCapability("name", platform + " " + device + " " + version);
-            capabilities.setCapability("deviceName", device);
-            capabilities.setCapability("platformVersion", version);
-            capabilities.setCapability("platformName", platform);
-            capabilities.setCapability("isRealMobile", true);
-            //AppURL (Create from Wikipedia.apk sample in project)
-            capabilities.setCapability("app", app_id); //Enter your app url
-            capabilities.setCapability("deviceOrientation", "PORTRAIT");
-            capabilities.setCapability("network", false);
-            capabilities.setCapability("visual", true);
-            capabilities.setCapability("devicelog", true);
-            capabilities.setCapability("autoGrantPermissions", true);
+            HashMap<String, Object> ltOptions = new HashMap<String, Object>();
+            ltOptions.put("w3c", true);
+            ltOptions.put("platformName", platform);
+            ltOptions.put("deviceName", device);
+            ltOptions.put("platformVersion", version);
+            ltOptions.put("app", "app_id");
+            ltOptions.put("network", true);
+            ltOptions.put("tunnel", true);
+            HashMap<String, Object> networkLogsOptions = new HashMap<String, Object>();
+            networkLogsOptions.put("captureContent", true);       // include response bodies
+            ltOptions.put("networkLogsOptions", networkLogsOptions);
+            ltOptions.put("isRealMobile", true);
+            capabilities.setCapability("lt:options", ltOptions);
 
-            //capabilities.setCapability("geoLocation", "HK");
 
             String hub = "https://" + userName + ":" + accessKey + "@" + grid_url + "/wd/hub";
+
             driver = new AppiumDriver(new URL(hub), capabilities);
 
-            MobileElement color = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/color");
-            //Changes color to pink
-            color.click();
-            Thread.sleep(1000);
-            //Back to orginal color
-            color.click();
+            MobileElement endpointUrl = (MobileElement) driver.findElementById("com.lambdatest.mitmdemo:id/urlInput");
+            endpointUrl.sendKeys("http://localhost.lambdatest.com:5000/status");
 
-            MobileElement text = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/Text");
-            //Changes the text to "Proverbial"
-            text.click();
 
-            //toast will be visible
-            MobileElement toast = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/toast");
-            toast.click();
+            MobileElement fetchBtn = (MobileElement) driver.findElementById("com.lambdatest.mitmdemo:id/fetchButton");
+            fetchBtn.click();
 
-            //notification will be visible
-            MobileElement notification = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/notification");
-            notification.click();
-            Thread.sleep(2000);
 
-            //Opens the geolocation page
-            MobileElement geo = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/geoLocation");
-            geo.click();
-            Thread.sleep(5000);
-
-            //takes back to home page
-            MobileElement home = (MobileElement) driver.findElementByAccessibilityId("Home");
-            home.click();
-
-            //Takes to speed test page
-            MobileElement speedtest = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/speedTest");
-            speedtest.click();
-            Thread.sleep(5000);
-
-            MobileElement Home = (MobileElement) driver.findElementByAccessibilityId("Home");
-            Home.click();
-
-            //Opens the browser
-            MobileElement browser = (MobileElement) driver.findElementByAccessibilityId("Browser");
-            browser.click();
-
-            MobileElement url = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/url");
-            url.sendKeys("https://www.lambdatest.com");
-
-            MobileElement find = (MobileElement) driver.findElementById("com.lambdatest.proverbial:id/find");
-            find.click();
             driver.quit();
+
         } catch (Exception e) {
             e.printStackTrace();
         }

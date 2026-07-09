@@ -1,112 +1,97 @@
-# Run Appium Tests with Java and TestNG on TestMu AI (Formerly LambdaTest)
+# LambdaTest MITM Demo App
 
-<p align="center">
-  <a href="https://www.testmuai.com/"><img src="https://img.shields.io/badge/MADE%20BY%20TestMu%20AI-000000.svg?style=for-the-badge&labelColor=000" alt="Made by TestMu AI"></a>
-  <a href="https://mvnrepository.com/artifact/org.testng/testng"><img src="https://img.shields.io/maven-central/v/org.testng/testng.svg?style=for-the-badge&labelColor=000000" alt="TestNG version"></a>
-  <a href="https://community.testmuai.com/"><img src="https://img.shields.io/badge/Join%20the%20community-blueviolet.svg?style=for-the-badge&labelColor=000000" alt="Community"></a>
-</p>
+A deliberately minimal Android app to prove out HTTPS traffic interception and
+response **mocking** on LambdaTest real devices — without modifying app logic.
 
-## Getting Started
+The app fetches a JSON endpoint you control, reads the `subscription` field,
+and shows it as a big color-coded banner. When mitmproxy rewrites the response
+in flight (`free` → `premium`), the banner turns green **on the cloud device**,
+with zero change to the app.
 
-[TestMu AI](https://www.testmuai.com/) (Formerly LambdaTest) is the world's first full-stack AI Agentic Quality Engineering platform that empowers teams to test intelligently, smarter, and ship faster. Built for scale, it offers a full-stack testing cloud with 10K+ real devices and 3,000+ browsers. With AI-native test management, MCP servers, and agent-based automation, TestMu AI supports Selenium, Appium, Playwright, and all major frameworks. 
+## The one thing that matters: `network_security_config.xml`
 
-With TestMu AI (Formerly LambdaTest), you can run Appium tests in Java with TestNG across real Android and iOS devices. This sample shows how to configure Java TestNG Appium tests with Maven to run on the TestMu AI Real Device Cloud.
+Since Android 7 (API 24), apps trust only **system** CAs by default. mitmproxy
+installs a **user** CA, so by default your interception silently fails at the
+TLS handshake. This app's `res/xml/network_security_config.xml` adds
+`<certificates src="user" />`, which is the switch that lets mitmproxy work.
 
-- [Sign up on TestMu AI](https://www.testmuai.com/register/) (Formerly LambdaTest).
-- Follow the [TestMu AI Documentation](https://www.testmuai.com/support/docs/) for the full setup walkthrough.
+- **Keep** the `user` line → mitmproxy can decrypt/rewrite (success demo).
+- **Delete** the `user` line, rebuild → handshake fails (this is what a real,
+  hardened customer app does — great for demonstrating the failure mode too).
 
-### Prerequisites
+This is the crux of the whole POC: the "no APK modification" goal collides with
+CA trust. Building the test app yourself lets you demonstrate both sides cleanly.
 
-- Java 8 or higher
-- Maven
-- A TestMu AI (Formerly LambdaTest) account with your username and access key
+## Build
 
-### Setup
-
-Clone and install dependencies:
-
-```bash
-git clone https://github.com/LambdaTest/LT-appium-java-testng && cd LT-appium-java-testng
-mvn clean install
-```
-
-Set your credentials as environment variables.
-
-**macOS / Linux:**
+Open in Android Studio and Run, or from the CLI on your Mac:
 
 ```bash
-export LT_USERNAME="YOUR_USERNAME"
-export LT_ACCESS_KEY="YOUR_ACCESS_KEY"
+# first time, if no gradle wrapper jar is present:
+gradle wrapper        # (needs a local Gradle) — or just open in Android Studio
+
+./gradlew assembleDebug
+# APK -> app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**Windows:**
+Upload the APK to LambdaTest:
 
 ```bash
-set LT_USERNAME="YOUR_USERNAME"
-set LT_ACCESS_KEY="YOUR_ACCESS_KEY"
+curl -u "USER:ACCESSKEY" -X POST \
+  "https://manual-api.lambdatest.com/app/upload/realDevice" \
+  -F "appFile=@app/build/outputs/apk/debug/app-debug.apk" -F "name=mitm-demo"
+# -> returns lt://APP...  (use as the "app" capability)
 ```
 
-### Run tests
+## Set your endpoint
+
+1. Create a mock returning `{"subscription":"free","message":"hello"}`
+   (mocky.io, beeceptor, or a local server exposed via LambdaTest Tunnel).
+2. Put that URL in the app's text field (or change `defaultUrl` in
+   `MainActivity.kt`).
+
+## Phase 1 — native capture (no mocking yet)
+
+Run an Appium session with `network: true` + `networkLogsOptions.captureContent`.
+Drive the app, then pull the HAR. Confirms LT already decrypts your app's HTTPS.
+
+## Phase 2 — modify + forward via Tunnel + mitmproxy
 
 ```bash
-mvn test -P android-single
+# terminal 1
+mitmdump -s rewrite.py --listen-port 8080
+
+# terminal 2
+./LT --user USER --key ACCESSKEY --tunnelName mitmtest \
+     --proxy-host 127.0.0.1 --proxy-port 8080 \
+     --allowHosts "your.api.host"
 ```
 
-View results on your TestMu AI dashboard.
+Run the Appium session with `tunnel: true`, `tunnelName: "mitmtest"`. Tap
+"Fetch". If the banner shows **PREMIUM**, the full modify-and-forward chain
+works end to end.
 
-### Local testing with TestMu AI Tunnel
+If it fails at TLS: the device doesn't trust mitmproxy's CA. Confirm the path
+first with a plain-HTTP endpoint, then take the "custom CA trust on real
+devices" question to LambdaTest product/solutions engineering.
 
-To test locally hosted apps, set up the TestMu AI tunnel. OS-specific guides:
+## Mock server (included)
 
-- [Local Testing on Windows](https://www.testmuai.com/support/docs/local-testing-for-windows/)
-- [Local Testing on macOS](https://www.testmuai.com/support/docs/local-testing-for-macos/)
-- [Local Testing on Linux](https://www.testmuai.com/support/docs/local-testing-for-linux/)
+Two ready-to-run options are bundled:
 
-Add the following to your capabilities:
+**Python (zero deps, recommended to start):**
+```bash
+python3 mock_server.py        # http://<your-mac-ip>:5000/status
+```
+Start here over plain HTTP to prove the tunnel + mitmproxy path with no TLS in
+the way. Point the app at http://localhost.lambdatest.com:5000/status
+(or your Mac's private IP). Set the tunnel's --allowHosts to match.
 
-```js
-tunnel: true,
+**Node (json-server):**
+```bash
+npx json-server --watch db.json --port 5000   # http://localhost:5000/status
 ```
 
-## Contributions
-
-Contributions are welcome. Open an issue to discuss your idea before submitting a pull request. When reporting bugs, include your Java version, OS, and Maven version.
-
-## TestMu AI (Formerly LambdaTest) Community
-
-Connect with testers and developers in the [TestMu AI Community](https://community.testmuai.com/). Ask questions, share what you are building, and discuss best practices in test automation and DevOps.
-  
-## TestMu AI (Formerly LambdaTest) Certifications
-
-Earn free [TestMu AI Certifications](https://www.testmuai.com/certifications/) for testers, developers, and QA engineers. Validate your skills in Selenium, Cypress, Playwright, Appium, Espresso and more. Industry-recognized, shareable on LinkedIn, and built by practitioners, not marketers.
-
-## Learning Resources by TestMu AI (Formerly LambdaTest)
-
-Learn modern testing through tutorials, guides, videos, and weekly updates:
-
-* [TestMu AI Blog](https://www.testmuai.com/blog/)
-* [TestMu AI Learning Hub](https://www.testmuai.com/learning-hub/)
-* [TestMu AI on YouTube](https://www.youtube.com/@TestMuAI)
-* [TestMu AI Newsletter](https://www.testmuai.com/newsletter/)
-  
-## LambdaTest is Now TestMu AI
-
-On **January 12, 2026**, [LambdaTest evolved to TestMu AI](https://www.testmuai.com/lambdatest-is-now-testmuai/), the world's first fully autonomous **Agentic AI Quality Engineering Platform**.
-
-Same team. Same infrastructure. Same customer accounts. All existing LambdaTest logins, scripts, capabilities, and integrations continue to work without change.
-
-👉 Find the new home for [LambdaTest](https://www.testmuai.com).
-
-### How LambdaTest Evolved into TestMu AI
-
-In 2017, we launched LambdaTest with a simple mission: make testing fast, reliable, and accessible. As LambdaTest grew, we expanded into Test Intelligence, Visual Regression Testing, Accessibility Testing, API Testing, and Performance Testing, covering the full depth of the testing lifecycle.
-
-As software development entered the AI era, testing had to evolve, too. We rebuilt the architecture to be AI-native from the ground up, with autonomous agents that **plan, author, execute, analyze, and optimize tests** while keeping humans in the loop. The platform integrates with your repos, CI, IDEs, and terminals, continuously learning from every code change and development signal.
-
-That evolution earned a new name: **TestMu AI**, built for an AI-first future of quality engineering. TestMu is not a new name for us. It is the name of our annual community conference, which has brought together 100,000+ quality engineers to discuss how AI would reshape testing, long before that became an industry norm. 
-
-What started as a high-performance cloud testing platform has transformed into an AI-native, multi-agent system powering a connected, end-to-end quality layer. That evolution defined a new identity: LambdaTest evolved into TestMu AI, built for an AI-first future of quality engineering.
-
-## Support
-
-Got a question? Email [support@testmuai.com](mailto:support@testmuai.com) or chat with us 24x7 from our chat portal.
+Once the HTTP path works end to end, switch the app to an HTTPS mock
+(mocky.io / beeceptor) to prove the encrypted path and surface the CA-trust
+question -- the one that actually matters for the prospect.
